@@ -1,0 +1,51 @@
+/* Add these to your existing src/index.css */
+
+/* ─── Autofill fix — prevents Chrome dark background on inputs ─── */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 999px white inset !important;
+  box-shadow: 0 0 0 999px white inset !important;
+  -webkit-text-fill-color: #1A2A4F !important;
+  background-color: white !important;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+/* ─── Base resets ─── */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: #F8FAFF;
+}
+
+/* ─── Remove default input/select/button styles ─── */
+input, select, textarea, button {
+  font-family: inherit;
+}
+
+/* ─── Scrollbar styling ─── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D1D5DB;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9CA3AF;
+}
