@@ -2,9 +2,8 @@
 import { useState, useEffect } from 'react';
 import { TrendingUp, Wallet, HardHat, Users } from 'lucide-react';
 import {
-  getExpenses, getProjects, getWorkers,
-  getPayroll, getWorkerById, getTotalSpentByProject
-} from '../services/localStorage';
+  getExpenses, getProjects, getWorkers, getPayroll,
+} from '../services/apiService';
 import { formatCurrency, formatCurrencyCompact, getStatusColor } from '../utils/formatters';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -36,67 +35,65 @@ export default function AnalyticsPage() {
   const [summary, setSummary] = useState({ totalSpent: 0, totalProjects: 0, totalWorkers: 0, avgPerProject: 0 });
 
   useEffect(() => {
-    const projects = getProjects();
-    const expenses = getExpenses();
-    const workers = getWorkers();
-    const payroll = getPayroll();
+    const run = async () => {
+      const [projects, expenses, workers, payroll] = await Promise.all([
+        getProjects(), getExpenses(), getWorkers(), getPayroll(),
+      ]);
 
-    // Per-project spending
-    const projData = projects.map(p => ({
-      name: p.name.length > 20 ? p.name.slice(0, 20) + '…' : p.name,
-      total: getTotalSpentByProject(p.id),
-      status: p.status,
-    })).sort((a, b) => b.total - a.total);
-    setProjectData(projData);
+      // Per-project totals
+      const projectTotals = {};
+      expenses.forEach(e => { projectTotals[e.projectId] = (projectTotals[e.projectId] || 0) + Number(e.amount); });
+      payroll.forEach(p => { projectTotals[p.projectId] = (projectTotals[p.projectId] || 0) + Number(p.totalPay || 0); });
+      const projData = projects.map(p => ({
+        name: p.name.length > 20 ? p.name.slice(0, 20) + '…' : p.name,
+        total: projectTotals[p.id] || 0,
+        status: p.status,
+      })).sort((a, b) => b.total - a.total);
+      setProjectData(projData);
 
-    // Category breakdown (expenses only)
-    const catMap = {};
-    expenses.forEach(e => { catMap[e.category] = (catMap[e.category] || 0) + Number(e.amount); });
-    const payrollTotal = payroll.reduce((sum, p) => {
-      const w = getWorkerById(p.workerId);
-      return sum + (w ? w.dailyRate * p.daysWorked : 0);
-    }, 0);
-    if (payrollTotal > 0) catMap['Labor (Payroll)'] = payrollTotal;
-    setCategoryData(Object.entries(catMap).map(([name, value], i) => ({ name, value, color: COLORS[i % COLORS.length] })));
+      // Category breakdown
+      const catMap = {};
+      expenses.forEach(e => { catMap[e.category] = (catMap[e.category] || 0) + Number(e.amount); });
+      const payrollTotal = payroll.reduce((sum, p) => sum + Number(p.totalPay || 0), 0);
+      if (payrollTotal > 0) catMap['Labor (Payroll)'] = payrollTotal;
+      setCategoryData(Object.entries(catMap).map(([name, value], i) => ({ name, value, color: COLORS[i % COLORS.length] })));
 
-    // Monthly trend
-    const allItems = [
-      ...expenses.map(e => ({ date: e.date, amount: Number(e.amount) })),
-      ...payroll.map(p => {
-        const w = getWorkerById(p.workerId);
-        return { date: p.date, amount: w ? w.dailyRate * p.daysWorked : 0 };
-      }),
-    ];
-    const monthMap = {};
-    allItems.forEach(item => {
-      if (!item.date) return;
-      const key = item.date.slice(0, 7);
-      monthMap[key] = (monthMap[key] || 0) + item.amount;
-    });
-    const sorted = Object.entries(monthMap).sort((a, b) => a[0].localeCompare(b[0]));
-    setMonthlyData(sorted.map(([key, total]) => ({
-      month: new Date(key + '-01').toLocaleDateString('en-PH', { month: 'short', year: '2-digit' }),
-      total,
-    })));
+      // Monthly trend
+      const monthMap = {};
+      [
+        ...expenses.map(e => ({ date: e.date, amount: Number(e.amount) })),
+        ...payroll.map(p => ({ date: p.date, amount: Number(p.totalPay || 0) })),
+      ].forEach(item => {
+        if (!item.date) return;
+        const key = item.date.slice(0, 7);
+        monthMap[key] = (monthMap[key] || 0) + item.amount;
+      });
+      const sorted = Object.entries(monthMap).sort((a, b) => a[0].localeCompare(b[0]));
+      setMonthlyData(sorted.map(([key, total]) => ({
+        month: new Date(key + '-01').toLocaleDateString('en-PH', { month: 'short', year: '2-digit' }),
+        total,
+      })));
 
-    // Top workers by earnings
-    const workerEarnings = workers.map(w => {
-      const entries = payroll.filter(p => p.workerId === w.id);
-      const total = entries.reduce((sum, p) => sum + w.dailyRate * p.daysWorked, 0);
-      const days = entries.reduce((sum, p) => sum + p.daysWorked, 0);
-      return { name: w.name, role: w.role, total, days };
-    }).sort((a, b) => b.total - a.total).slice(0, 5);
-    setTopWorkers(workerEarnings);
+      // Top workers by earnings (use captured totalPay from payroll entries)
+      const workerEarnings = workers.map(w => {
+        const entries = payroll.filter(p => p.workerId === w.id);
+        const total = entries.reduce((sum, p) => sum + Number(p.totalPay || 0), 0);
+        const days = entries.reduce((sum, p) => sum + p.daysWorked, 0);
+        return { name: w.name, role: w.role, total, days };
+      }).sort((a, b) => b.total - a.total).slice(0, 5);
+      setTopWorkers(workerEarnings);
 
-    // Summary
-    const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount), 0);
-    const totalSpent = totalExpenses + payrollTotal;
-    setSummary({
-      totalSpent,
-      totalProjects: projects.length,
-      totalWorkers: workers.length,
-      avgPerProject: projects.length > 0 ? totalSpent / projects.length : 0,
-    });
+      // Summary
+      const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount), 0);
+      const totalSpent = totalExpenses + payrollTotal;
+      setSummary({
+        totalSpent,
+        totalProjects: projects.length,
+        totalWorkers: workers.length,
+        avgPerProject: projects.length > 0 ? totalSpent / projects.length : 0,
+      });
+    };
+    run();
   }, []);
 
   const CustomTooltip = ({ active, payload, label }) => {

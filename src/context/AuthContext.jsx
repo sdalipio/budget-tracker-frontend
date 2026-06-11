@@ -1,7 +1,5 @@
-// src/context/AuthContext.jsx
 import { createContext, useContext, useState, useEffect } from 'react';
-import { getUser, initUser, initCategories } from '../services/localStorage';
-import { seedData } from '../data/seedData';
+import { login as apiLogin, getProfile, updateProfile as apiUpdateProfile } from '../services/apiService';
 
 const AuthContext = createContext(null);
 
@@ -11,47 +9,42 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    // Initialize defaults on first load
-    initUser();
-    initCategories();
-    seedData();
-
-    // Check if already logged in
-    const session = sessionStorage.getItem('bt_session');
-    if (session) {
-      const user = getUser();
-      if (user) {
-        setCurrentUser(user);
-        setIsAuthenticated(true);
+    const restore = async () => {
+      const token = localStorage.getItem('bt_token');
+      if (token) {
+        try {
+          const user = await getProfile();
+          setCurrentUser(user);
+          setIsAuthenticated(true);
+        } catch {
+          localStorage.removeItem('bt_token');
+        }
       }
-    }
-    setIsLoading(false);
+      setIsLoading(false);
+    };
+    restore();
   }, []);
 
-  const login = (email, password) => {
-    const user = getUser();
-    if (!user) return { success: false, message: 'No user found.' };
-
-    if (user.email === email && user.password === password) {
-      setCurrentUser(user);
+  const login = async (email, password) => {
+    try {
+      const data = await apiLogin(email, password);
+      setCurrentUser(data.user);
       setIsAuthenticated(true);
-      sessionStorage.setItem('bt_session', 'true');
       return { success: true };
+    } catch (err) {
+      const message = err.response?.data?.message || 'Invalid email or password.';
+      return { success: false, message };
     }
-
-    return { success: false, message: 'Invalid email or password.' };
   };
 
   const logout = () => {
+    localStorage.removeItem('bt_token');
     setCurrentUser(null);
     setIsAuthenticated(false);
-    sessionStorage.removeItem('bt_session');
   };
 
-  const updateProfile = (updates) => {
-    const user = getUser();
-    const updated = { ...user, ...updates };
-    localStorage.setItem('bt_user', JSON.stringify(updated));
+  const updateProfile = async (updates) => {
+    const updated = await apiUpdateProfile(updates);
     setCurrentUser(updated);
   };
 

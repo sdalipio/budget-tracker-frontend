@@ -1,34 +1,35 @@
 // src/pages/SettingsPage.jsx
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { getCategories, addCategory, deleteCategory, saveCategories } from '../services/localStorage';
+import { getCategories, addCategory, deleteCategory } from '../services/apiService';
 import { Settings, User, Tag, Plus, Trash2, X, Check } from 'lucide-react';
 
 export default function SettingsPage() {
   const { currentUser, updateProfile } = useAuth();
   const [profile, setProfile] = useState({ name: currentUser?.name || '', businessName: currentUser?.businessName || '' });
   const [profileSaved, setProfileSaved] = useState(false);
-  const [categories, setCategories] = useState(getCategories());
+  const [categories, setCategories] = useState([]);
+  useEffect(() => { getCategories().then(setCategories); }, []);
   const [newCat, setNewCat] = useState('');
   const [newCatColor, setNewCatColor] = useState('#4F8EF7');
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
-    updateProfile(profile);
+    await updateProfile(profile);
     setProfileSaved(true);
     setTimeout(() => setProfileSaved(false), 2000);
   };
 
-  const handleAddCategory = () => {
+  const handleAddCategory = async () => {
     if (!newCat.trim()) return;
-    addCategory({ name: newCat.trim(), color: newCatColor });
-    setCategories(getCategories());
+    await addCategory({ name: newCat.trim(), color: newCatColor });
+    setCategories(await getCategories());
     setNewCat('');
   };
 
-  const handleDeleteCategory = (id) => {
-    deleteCategory(id);
-    setCategories(getCategories());
+  const handleDeleteCategory = async (id) => {
+    await deleteCategory(id);
+    setCategories(await getCategories());
   };
 
   const PRESET_COLORS = ['#4F8EF7', '#22C989', '#F59E0B', '#7C5CFC', '#EF4444', '#06B6D4', '#EC4899', '#84CC16'];

@@ -9,10 +9,10 @@ import {
 import {
   getProjectById, updateProject, deleteProject,
   getExpensesByProject, getPayrollByProject,
-  getWorkers, getWorkerById, getCategories,
+  getWorkers, getCategories,
   addExpense, updateExpense, deleteExpense,
-  addPayrollEntry, deletePayrollEntry
-} from '../services/localStorage';
+  addPayrollEntry, deletePayrollEntry,
+} from '../services/apiService';
 import { formatCurrency, formatDate, getStatusColor, getStatusLabel, getCategoryColor } from '../utils/formatters';
 
 export default function ProjectDetailPage() {
@@ -27,14 +27,20 @@ export default function ProjectDetailPage() {
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [showPayrollModal, setShowPayrollModal] = useState(false);
 
-  const load = () => {
-    const p = getProjectById(id);
+  const load = async () => {
+    const [p, expenses, payroll, workers, categories] = await Promise.all([
+      getProjectById(id),
+      getExpensesByProject(id),
+      getPayrollByProject(id),
+      getWorkers(),
+      getCategories(),
+    ]).catch(() => [null, [], [], [], []]);
     if (!p) { navigate('/app/dashboard'); return; }
     setProject(p);
-    setExpenses(getExpensesByProject(id).sort((a, b) => new Date(b.date) - new Date(a.date)));
-    setPayroll(getPayrollByProject(id).sort((a, b) => new Date(b.date) - new Date(a.date)));
-    setWorkers(getWorkers());
-    setCategories(getCategories());
+    setExpenses(expenses.sort((a, b) => new Date(b.date) - new Date(a.date)));
+    setPayroll(payroll.sort((a, b) => new Date(b.date) - new Date(a.date)));
+    setWorkers(workers);
+    setCategories(categories);
   };
 
   useEffect(() => { load(); }, [id]);
@@ -42,26 +48,27 @@ export default function ProjectDetailPage() {
   if (!project) return null;
 
   const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount), 0);
-  const totalPayroll = payroll.reduce((s, p) => {
-    const w = getWorkerById(p.workerId);
-    return s + (w ? w.dailyRate * p.daysWorked : 0);
-  }, 0);
+  const totalPayroll = payroll.reduce((s, p) => s + Number(p.totalPay || 0), 0);
   const totalSpent = totalExpenses + totalPayroll;
   const statusStyle = getStatusColor(project.status);
 
-  const handleAddExpense = (form) => {
-    addExpense({ ...form, projectId: id, amount: Number(form.amount) });
+  const handleAddExpense = async (form) => {
+    await addExpense({ ...form, projectId: id, amount: Number(form.amount) });
     load();
   };
 
-  const handleDeleteExpense = (expId) => { deleteExpense(expId); load(); };
+  const handleDeleteExpense = async (expId) => { await deleteExpense(expId); load(); };
 
-  const handleAddPayroll = (form) => {
-    addPayrollEntry({ ...form, projectId: id, daysWorked: Number(form.daysWorked) });
+  const handleAddPayroll = async (form) => {
+    await addPayrollEntry({
+      ...form,
+      projectId: id,
+      daysWorked: Number(form.daysWorked),
+    });
     load();
   };
 
-  const handleDeletePayroll = (payId) => { deletePayrollEntry(payId); load(); };
+  const handleDeletePayroll = async (payId) => { await deletePayrollEntry(payId); load(); };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', maxWidth: '1000px' }}>
@@ -169,8 +176,8 @@ export default function ProjectDetailPage() {
           {payroll.length === 0 ? (
             <div style={{ padding: '40px', textAlign: 'center' }}><p style={{ fontSize: '13px', color: '#9CA3AF', margin: 0 }}>No payroll entries yet</p></div>
           ) : payroll.map((p, i) => {
-            const worker = getWorkerById(p.workerId);
-            const earned = worker ? worker.dailyRate * p.daysWorked : 0;
+            const worker = workers.find(w => w.id === p.workerId);
+            const earned = Number(p.totalPay || 0);
             return (
               <div key={p.id} style={{ padding: '12px 20px', borderBottom: i < payroll.length - 1 ? '1px solid #F3F4F6' : 'none', display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'linear-gradient(135deg, #4F8EF7, #7C5CFC)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -178,7 +185,7 @@ export default function ProjectDetailPage() {
                 </div>
                 <div style={{ flex: 1 }}>
                   <p style={{ fontSize: '13px', fontWeight: 600, color: '#1A2A4F', margin: '0 0 2px 0' }}>{worker?.name || 'Unknown'}</p>
-                  <p style={{ fontSize: '11px', color: '#6B7280', margin: 0 }}>{p.daysWorked} days · ₱{worker?.dailyRate}/day · {formatDate(p.date)}</p>
+                  <p style={{ fontSize: '11px', color: '#6B7280', margin: 0 }}>{p.daysWorked} days · ₱{p.dailyRateSnapshot}/day · {formatDate(p.date)}</p>
                 </div>
                 <span style={{ fontSize: '13px', fontWeight: 700, color: '#22C989' }}>{formatCurrency(earned)}</span>
                 <button onClick={() => handleDeletePayroll(p.id)} style={{ width: '26px', height: '26px', borderRadius: '6px', border: '1px solid #FEE2E2', background: '#FEF2F2', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -204,15 +211,17 @@ export default function ProjectDetailPage() {
 
       {/* Quick payroll modal */}
       {showPayrollModal && (
-        <QuickModal title="Add Payroll Entry" onClose={() => setShowPayrollModal(false)} onSave={handleAddPayroll}
-          fields={[
-            { key: 'workerId', label: 'Worker', type: 'select', options: workers.map(w => ({ value: w.id, label: w.name })), default: workers[0]?.id },
-            { key: 'daysWorked', label: 'Days Worked', type: 'number', placeholder: '0' },
-            { key: 'date', label: 'Date', type: 'date', default: new Date().toISOString().split('T')[0] },
-            { key: 'note', label: 'Note', type: 'text', placeholder: 'e.g. April payroll' },
-          ]}
-        />
-      )}
+  <QuickModal title="Add Payroll Entry" onClose={() => setShowPayrollModal(false)} onSave={handleAddPayroll}
+    fields={[
+      { key: 'workerId', label: 'Worker', type: 'select', options: workers.map(w => ({ value: w.id, label: `${w.name} (₱${w.dailyRate}/day)` })), default: workers[0]?.id },
+      { key: 'periodStart', label: 'Period Start *', type: 'date', default: new Date().toISOString().split('T')[0] },
+      { key: 'periodEnd', label: 'Period End *', type: 'date', default: new Date().toISOString().split('T')[0] },
+      { key: 'daysWorked', label: 'Days Worked *', type: 'number', placeholder: '0' },
+      { key: 'datePaid', label: 'Date Paid *', type: 'date', default: new Date().toISOString().split('T')[0] },
+      { key: 'note', label: 'Note', type: 'text', placeholder: 'e.g. January 1st half' },
+    ]}
+  />
+)}
     </div>
   );
 }

@@ -7,9 +7,8 @@ import {
   ChevronRight, X, AlertCircle
 } from 'lucide-react';
 import {
-  getOverallStats, getProjects, getExpenses,
-  getPayroll, getWorkerById, addProject, getCategories, getTotalSpentByProject
-} from '../services/localStorage';
+  getProjects, getExpenses, getPayroll, getWorkers, addProject,
+} from '../services/apiService';
 import {
   formatCurrency, formatCurrencyCompact, formatDate,
   getStatusColor, getStatusLabel
@@ -173,44 +172,57 @@ export default function DashboardPage() {
   const [monthlyData, setMonthlyData] = useState([]);
   const [showAddProject, setShowAddProject] = useState(false);
 
-  const loadData = () => {
-    setStats(getOverallStats());
-    const allProjects = getProjects();
-    setProjects(allProjects);
+  const loadData = async () => {
+    const [allProjects, allExpenses, payroll, workers] = await Promise.all([
+      getProjects(), getExpenses(), getPayroll(), getWorkers(),
+    ]);
+
+    // Per-project totals
+    const projectTotals = {};
+    allExpenses.forEach(e => {
+      projectTotals[e.projectId] = (projectTotals[e.projectId] || 0) + Number(e.amount);
+    });
+    payroll.forEach(p => {
+      projectTotals[p.projectId] = (projectTotals[p.projectId] || 0) + Number(p.totalPay || 0);
+    });
+    setProjects(allProjects.map(p => ({ ...p, totalSpent: projectTotals[p.id] || 0 })));
+
+    // Overall stats
+    const totalExpenses = allExpenses.reduce((s, e) => s + Number(e.amount), 0);
+    const totalPayroll = payroll.reduce((s, p) => s + Number(p.totalPay || 0), 0);
+    setStats({
+      totalProjects: allProjects.length,
+      activeProjects: allProjects.filter(p => p.status === 'active').length,
+      totalWorkers: workers.length,
+      totalSpent: totalExpenses + totalPayroll,
+    });
 
     // Recent expenses (last 5)
-    const expenses = getExpenses()
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-      .slice(0, 5);
-    setRecentExpenses(expenses);
+    setRecentExpenses(
+      [...allExpenses].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 5)
+    );
 
     // Category breakdown
-    const allExpenses = getExpenses();
     const catMap = {};
     allExpenses.forEach(e => {
       catMap[e.category] = (catMap[e.category] || 0) + Number(e.amount);
     });
-    const payroll = getPayroll();
-    const laborTotal = payroll.reduce((sum, p) => {
-      const w = getWorkerById(p.workerId);
-      return sum + (w ? w.dailyRate * p.daysWorked : 0);
-    }, 0);
+    const laborTotal = payroll.reduce((sum, p) => sum + Number(p.totalPay || 0), 0);
     if (laborTotal > 0) catMap['Labor (Payroll)'] = (catMap['Labor (Payroll)'] || 0) + laborTotal;
-
-    const COLORS = { Materials: '#4F8EF7', Equipment: '#F59E0B', Miscellaneous: '#7C5CFC', 'Labor (Payroll)': '#22C989', Labor: '#22C989' };
+    const CAT_COLORS = { Materials: '#4F8EF7', Equipment: '#F59E0B', Miscellaneous: '#7C5CFC', 'Labor (Payroll)': '#22C989', Labor: '#22C989' };
     setCategoryData(Object.entries(catMap).map(([name, value]) => ({
-      name, value, color: COLORS[name] || '#6B7280',
+      name, value, color: CAT_COLORS[name] || '#6B7280',
     })));
 
     // Monthly spending (last 6 months)
     const monthMap = {};
-    [...allExpenses, ...payroll.map(p => {
-      const w = getWorkerById(p.workerId);
-      return { date: p.date, amount: w ? w.dailyRate * p.daysWorked : 0 };
-    })].forEach(item => {
+    [
+      ...allExpenses.map(e => ({ date: e.date, amount: Number(e.amount) })),
+      ...payroll.map(p => ({ date: p.date, amount: Number(p.totalPay || 0) })),
+    ].forEach(item => {
       if (!item.date) return;
       const key = item.date.slice(0, 7);
-      monthMap[key] = (monthMap[key] || 0) + Number(item.amount || 0);
+      monthMap[key] = (monthMap[key] || 0) + item.amount;
     });
     const sorted = Object.entries(monthMap).sort((a, b) => a[0].localeCompare(b[0])).slice(-6);
     setMonthlyData(sorted.map(([key, total]) => ({
@@ -221,8 +233,8 @@ export default function DashboardPage() {
 
   useEffect(() => { loadData(); }, []);
 
-  const handleAddProject = (data) => {
-    addProject(data);
+  const handleAddProject = async (data) => {
+    await addProject(data);
     loadData();
   };
 
@@ -331,7 +343,7 @@ export default function DashboardPage() {
           <div>
             {projects.map((project, i) => {
               const statusStyle = getStatusColor(project.status);
-              const totalSpent = getTotalSpentByProject(project.id);
+              const totalSpent = project.totalSpent || 0;
               return (
                 <div
                   key={project.id}

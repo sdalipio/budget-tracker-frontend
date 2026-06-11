@@ -6,16 +6,21 @@ import {
 } from 'lucide-react';
 import {
   getExpenses, addExpense, updateExpense, deleteExpense,
-  getProjects, getCategories, getPayroll, getWorkerById,
-  addPayrollEntry, deletePayrollEntry
-} from '../services/localStorage';
+  getProjects, getCategories,
+} from '../services/apiService';
 import { formatCurrency, formatDate, getCategoryColor } from '../utils/formatters';
 
 function ExpenseModal({ expense, projects, categories, onClose, onSave }) {
   const [form, setForm] = useState(expense || {
     projectId: projects[0]?.id || '',
     category: categories[0]?.name || 'Materials',
-    amount: '', date: new Date().toISOString().split('T')[0], note: '',
+    description: '',
+    quantity: 1,
+    unit: '',
+    unitPrice: '',
+    amount: '',
+    date: new Date().toISOString().split('T')[0],
+    note: '',
   });
   const [error, setError] = useState('');
 
@@ -62,11 +67,46 @@ function ExpenseModal({ expense, projects, categories, onClose, onSave }) {
               </select>
             </div>
             <div>
-              <label style={{ fontSize: '12px', fontWeight: 600, color: '#1A2A4F', display: 'block', marginBottom: '5px' }}>Amount (₱) *</label>
-              <input type="number" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} placeholder="0.00"
-                style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #E8EAF0', fontSize: '13.5px', color: '#1A2A4F', outline: 'none', boxSizing: 'border-box' }}
-                onFocus={e => e.target.style.borderColor = '#4F8EF7'} onBlur={e => e.target.style.borderColor = '#E8EAF0'} />
-            </div>
+  <label style={{ fontSize: '12px', fontWeight: 600, color: '#1A2A4F', display: 'block', marginBottom: '5px' }}>Description *</label>
+  <input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="e.g. Cement bags"
+    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #E8EAF0', fontSize: '13.5px', color: '#1A2A4F', outline: 'none', boxSizing: 'border-box' }}
+    onFocus={e => e.target.style.borderColor = '#4F8EF7'} onBlur={e => e.target.style.borderColor = '#E8EAF0'} />
+</div>
+
+<div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+  <div>
+    <label style={{ fontSize: '12px', fontWeight: 600, color: '#1A2A4F', display: 'block', marginBottom: '5px' }}>Qty</label>
+    <input type="number" value={form.quantity} onChange={e => {
+      const qty = e.target.value;
+      setForm(prev => ({ ...prev, quantity: qty, amount: qty && prev.unitPrice ? (Number(qty) * Number(prev.unitPrice)).toFixed(2) : prev.amount }));
+    }} placeholder="1"
+      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #E8EAF0', fontSize: '13.5px', color: '#1A2A4F', outline: 'none', boxSizing: 'border-box' }}
+      onFocus={e => e.target.style.borderColor = '#4F8EF7'} onBlur={e => e.target.style.borderColor = '#E8EAF0'} />
+  </div>
+  <div>
+    <label style={{ fontSize: '12px', fontWeight: 600, color: '#1A2A4F', display: 'block', marginBottom: '5px' }}>Unit</label>
+    <input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} placeholder="bags"
+      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #E8EAF0', fontSize: '13.5px', color: '#1A2A4F', outline: 'none', boxSizing: 'border-box' }}
+      onFocus={e => e.target.style.borderColor = '#4F8EF7'} onBlur={e => e.target.style.borderColor = '#E8EAF0'} />
+  </div>
+  <div>
+    <label style={{ fontSize: '12px', fontWeight: 600, color: '#1A2A4F', display: 'block', marginBottom: '5px' }}>Unit Price (₱)</label>
+    <input type="number" value={form.unitPrice} onChange={e => {
+      const price = e.target.value;
+      setForm(prev => ({ ...prev, unitPrice: price, amount: price && prev.quantity ? (Number(prev.quantity) * Number(price)).toFixed(2) : prev.amount }));
+    }} placeholder="0.00"
+      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #E8EAF0', fontSize: '13.5px', color: '#1A2A4F', outline: 'none', boxSizing: 'border-box' }}
+      onFocus={e => e.target.style.borderColor = '#4F8EF7'} onBlur={e => e.target.style.borderColor = '#E8EAF0'} />
+  </div>
+</div>
+
+{/* Total — auto calculated */}
+<div style={{ background: '#F8FAFF', borderRadius: '8px', padding: '10px 12px', border: '1.5px solid #E8EAF0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+  <span style={{ fontSize: '12px', fontWeight: 600, color: '#6B7280' }}>Total Amount</span>
+  <span style={{ fontSize: '15px', fontWeight: 800, color: '#1A2A4F' }}>
+    ₱{Number(form.amount || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+  </span>
+</div>
           </div>
 
           <div>
@@ -106,10 +146,13 @@ export default function ExpensesPage() {
   const [editExpense, setEditExpense] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
 
-  const load = () => {
-    setExpenses(getExpenses().sort((a, b) => new Date(b.date) - new Date(a.date)));
-    setProjects(getProjects());
-    setCategories(getCategories());
+  const load = async () => {
+    const [expenses, projects, categories] = await Promise.all([
+      getExpenses(), getProjects(), getCategories(),
+    ]);
+    setExpenses(expenses.sort((a, b) => new Date(b.date) - new Date(a.date)));
+    setProjects(projects);
+    setCategories(categories);
   };
 
   useEffect(() => { load(); }, []);
@@ -123,13 +166,13 @@ export default function ExpensesPage() {
 
   const totalFiltered = filtered.reduce((sum, e) => sum + Number(e.amount), 0);
 
-  const handleSave = (data) => {
-    if (editExpense) { updateExpense(editExpense.id, data); }
-    else { addExpense(data); }
+  const handleSave = async (data) => {
+    if (editExpense) { await updateExpense(editExpense.id, data); }
+    else { await addExpense(data); }
     load(); setEditExpense(null);
   };
 
-  const handleDelete = (id) => { deleteExpense(id); setDeleteConfirm(null); load(); };
+  const handleDelete = async (id) => { await deleteExpense(id); setDeleteConfirm(null); load(); };
 
   const exportCSV = () => {
     const rows = [['Date', 'Project', 'Category', 'Amount', 'Note']];

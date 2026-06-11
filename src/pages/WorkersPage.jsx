@@ -6,8 +6,8 @@ import {
 } from 'lucide-react';
 import {
   getWorkers, addWorker, updateWorker, deleteWorker,
-  getProjects, getPayrollByWorker
-} from '../services/localStorage';
+  getProjects, getPayroll,
+} from '../services/apiService';
 import { formatCurrency } from '../utils/formatters';
 
 const ROLES = ['Mason', 'Carpenter', 'Laborer', 'Electrician', 'Plumber', 'Painter', 'Welder', 'Foreman', 'Other'];
@@ -106,12 +106,18 @@ function WorkerModal({ worker, onClose, onSave }) {
 export default function WorkersPage() {
   const [workers, setWorkers] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [payrollData, setPayrollData] = useState([]);
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editWorker, setEditWorker] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
 
-  const load = () => { setWorkers(getWorkers()); setProjects(getProjects()); };
+  const load = async () => {
+    const [workers, projects, payroll] = await Promise.all([getWorkers(), getProjects(), getPayroll()]);
+    setWorkers(workers);
+    setProjects(projects);
+    setPayrollData(payroll);
+  };
   useEffect(() => { load(); }, []);
 
   const filtered = workers.filter(w =>
@@ -120,24 +126,26 @@ export default function WorkersPage() {
   );
 
   const getTotalEarned = (workerId) => {
-    const payroll = getPayrollByWorker(workerId);
-    const worker = workers.find(w => w.id === workerId);
-    return payroll.reduce((sum, p) => sum + (worker ? worker.dailyRate * p.daysWorked : 0), 0);
+    return payrollData
+      .filter(p => p.workerId === workerId)
+      .reduce((sum, p) => sum + Number(p.totalPay || 0), 0);
   };
 
   const getTotalDays = (workerId) => {
-    return getPayrollByWorker(workerId).reduce((sum, p) => sum + p.daysWorked, 0);
+    return payrollData
+      .filter(p => p.workerId === workerId)
+      .reduce((sum, p) => sum + p.daysWorked, 0);
   };
 
-  const handleSave = (data) => {
-    if (editWorker) { updateWorker(editWorker.id, data); }
-    else { addWorker(data); }
+  const handleSave = async (data) => {
+    if (editWorker) { await updateWorker(editWorker.id, data); }
+    else { await addWorker(data); }
     load();
     setEditWorker(null);
   };
 
-  const handleDelete = (id) => {
-    deleteWorker(id);
+  const handleDelete = async (id) => {
+    await deleteWorker(id);
     setDeleteConfirm(null);
     load();
   };
