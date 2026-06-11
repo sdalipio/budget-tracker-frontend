@@ -243,7 +243,7 @@ function SubmitButton({ isLoading }) {
       style={{
         width: '100%', padding: '14px',
         borderRadius: '10px', border: 'none',
-        background: isLoading
+        backgroundImage: isLoading
           ? 'linear-gradient(135deg, #93B9FB, #AFA9EC)'
           : 'linear-gradient(135deg, var(--blue) 0%, var(--purple) 50%, var(--blue) 100%)',
         backgroundSize: '200% 200%',
@@ -427,7 +427,7 @@ export default function LoginPage() {
           }}>
             Track Every<br />
             <span style={{
-              background: 'linear-gradient(135deg, var(--blue), var(--purple))',
+              backgroundImage: 'linear-gradient(135deg, var(--blue), var(--purple))',
               backgroundClip: 'text', WebkitBackgroundClip: 'text',
               color: 'transparent',
               animation: 'gradientShift 4s ease-in-out infinite',
